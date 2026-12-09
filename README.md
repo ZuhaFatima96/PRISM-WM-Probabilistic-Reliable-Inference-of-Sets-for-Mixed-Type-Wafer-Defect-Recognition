@@ -1,2 +1,42 @@
-# SureSet-Combination-Aware-Learning-for-Mixed-Type-Wafer-Defect-Recognition
-Combination-Aware Learning with Guaranteed Candidate Sets for Mixed-Type Wafer Defect Recognition
+# Mixed-type wafer defect recognition (working title)
+
+Recognising mixed-type defect patterns on MixedWM38 wafer maps. The model is a standard ResNet-18 (from torchvision)
+plus a few parts, each behind its own switch, so experiments can measure what each one adds.
+
+| Part | Switch | What it does |
+|---|---|---|
+| Rotation and flip | `--augment` in training, `--tta` in testing | Trains on maps turned one of 8 ways; at test time, averages over all 8 |
+| Radius channel | `--radius` | Gives the network each die's distance from the wafer centre as a second input |
+| Set-level loss | `--set-loss 1` | Trains the model to rank the true combination first among the 38 real ones |
+| Valid-set decoding | `--decode` | Picks only real combinations at prediction time |
+| Candidate sets | `conformal.py` | Lists the few combinations that contain the true one with a chosen probability, such as 99% |
+| Per-defect queries | `--defect-queries --last-stride 1` | Each defect type learns where to look on a 4x4 feature map |
+| Count head | `--count-head` | Also predicts how many defects the map has; decoding uses it |
+
+## Files
+
+| File | What it does |
+|---|---|
+| `data.py` | Loads MixedWM38, makes the fixed train/val/test split (72/8/20, seed 3529), turns maps |
+| `model.py` | The network |
+| `train.py` | Trains one model and keeps the epoch with the best validation accuracy |
+| `evaluate.py` | Tests a model: threshold or decoding, with or without the 8 turned maps |
+| `conformal.py` | Candidate sets with a coverage guarantee (split conformal prediction) |
+| `show_attention.py` | Draws where each defect query looked |
+| `check_duplicates.py` | Looks for repeated maps and test maps that also appear in training |
+
+## Running
+
+```
+pip install -r requirements.txt
+python train.py --data Wafer_Map_Datasets.npz --out runs/full --radius --augment --set-loss 1
+python evaluate.py --data Wafer_Map_Datasets.npz --ckpt runs/full/best.pt --radius --decode --tta
+```
+
+The dataset is MixedWM38: https://www.kaggle.com/datasets/co1d7era/mixedtype-wafer-defect-datasets
+
+## Credit
+
+The backbone is ResNet-18 (He et al., CVPR 2016) as implemented in torchvision. We compare against RDP-Net
+(Liu and Wang, ISA Transactions 167, 2025) by running its authors' released code separately; none of that code is
+in this repository.

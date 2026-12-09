@@ -1,0 +1,41 @@
+"""MixedWM38 wafer maps: loading them, the fixed train/val/test split, and the 8 ways to turn a wafer."""
+import numpy as np
+import torch
+from sklearn.model_selection import train_test_split
+
+DEFECTS = ["Center", "Donut", "Edge-Loc", "Edge-Ring", "Loc", "Near-full", "Scratch", "Random"]  # the 8 labels, in order
+SPLIT_SEED = 3529  # fixed, so every run sees the same maps (and the same split as our RDP-Net runs)
+
+
+def split_indices(labels):
+    """Which maps go to train, val and test: 20% test first, then 10% of the rest for validation (about 72/8/20).
+    The split is stratified, so every label combination has the same share in each split."""
+    _, combination = np.unique(labels, axis=0, return_inverse=True)  # which of the 38 combinations each map has
+    train, test = train_test_split(np.arange(len(labels)), test_size=0.2, stratify=combination,
+                                   random_state=SPLIT_SEED)
+    train, val = train_test_split(train, test_size=0.1, stratify=combination[train], random_state=SPLIT_SEED)
+    return train, val, test
+
+
+def load_splits(path):
+    """The maps (N, 1, 52, 52) and labels (N, 8) of each split, as a dict: {"train": (maps, labels), ...}."""
+    data = np.load(path)
+    maps = torch.from_numpy(data["arr_0"].astype(np.float32)).unsqueeze(1)  # 0 = no die, 1 = pass, 2 = fail
+    labels = torch.from_numpy(data["arr_1"].astype(np.float32))  # 1 where the map has that defect type
+    train, val, test = split_indices(data["arr_1"])
+    print(f"train {len(train)} | val {len(val)} | test {len(test)} maps")
+    return {"train": (maps[train], labels[train]), "val": (maps[val], labels[val]), "test": (maps[test], labels[test])}
+
+
+def batches(maps, labels, batch_size=128, shuffle=False):
+    """Cuts the maps into batches, in a new random order every time if shuffle."""
+    order = torch.randperm(len(maps), device=maps.device) if shuffle else torch.arange(len(maps), device=maps.device)
+    for idx in order.split(batch_size):
+        yield maps[idx], labels[idx]
+
+
+def turn(x, t):
+    """One of the 8 rotated or flipped versions of a batch of wafer maps (t = 0..7; t = 0 changes nothing).
+    A defect keeps its label when the wafer is turned, so all 8 versions have the same labels."""
+    x = torch.rot90(x, k=t % 4, dims=(-2, -1))
+    return torch.flip(x, dims=(-1,)) if t >= 4 else x
