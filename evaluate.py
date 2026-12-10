@@ -55,7 +55,8 @@ def metrics(pred, labels, valid_sets):
     per_class = np.array([np.mean(guess[true == c] == c) for c in classes])  # exact-match accuracy per combination
     precision, recall, f1, _ = precision_recall_fscore_support(true, guess, labels=classes, zero_division=0)
     sizes = valid_sets.sum(1).cpu().numpy()  # number of defects in each combination
-    groups = {name: per_class[sizes == k].mean() for k, name in enumerate(["normal", "single", "2-mix", "3-mix", "4-mix"])}
+    groups = {name: per_class[sizes == k].mean() for k, name in enumerate(["normal", "single", "2-mix", "3-mix", "4-mix"])
+              if (sizes == k).any()}  # WM-811K has only normal and single
     return {"acc": per_class.mean(), "precision": precision.mean(), "recall": recall.mean(), "f1": f1.mean(),
             "impossible": int((guess == -1).sum()), "groups": groups}
 
@@ -89,7 +90,7 @@ def main():
         np.savez(args.save_probs, probs=probs.cpu().numpy(), labels=labels.cpu().numpy(),
                  count_probs=counts.cpu().numpy())
 
-    print(f"{args.split.capitalize()} acc (mean over the 38 combinations): {m['acc']:.6f}")
+    print(f"{args.split.capitalize()} acc (mean over the {len(valid_sets)} combinations): {m['acc']:.6f}")
     print(f"Precision mean: {100 * m['precision']:.3f}")
     print(f"Recall mean:    {100 * m['recall']:.3f}")
     print(f"F1 mean:        {100 * m['f1']:.3f}")

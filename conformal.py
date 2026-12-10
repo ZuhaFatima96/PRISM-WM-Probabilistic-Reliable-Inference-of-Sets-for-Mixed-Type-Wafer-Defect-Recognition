@@ -48,7 +48,7 @@ def main():
     test_p, test_true, test_probs, test_labels = load(args.test, valid_sets)
     rows = np.arange(len(test_p))
     print(f"{len(valid_sets)} combinations | calibrated on {len(cal_p)} validation maps | tested on {len(test_p)} maps")
-    print("              |  ours (38 combinations)                 |  per label (8 yes/no questions)")
+    print(f"              |  ours ({len(valid_sets)} combinations)                 |  per label (8 yes/no questions)")
     print(" alpha target | covered  worst class  set size  one answer |  covered  set size  has impossible")
 
     for alpha in [0.05, 0.02, 0.01, 0.005]:

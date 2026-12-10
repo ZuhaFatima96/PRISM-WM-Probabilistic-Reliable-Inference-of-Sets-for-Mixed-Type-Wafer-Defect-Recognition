@@ -1,4 +1,5 @@
-"""MixedWM38 wafer maps: loading them, the fixed train/val/test split, and the 8 ways to turn a wafer."""
+"""Wafer maps (MixedWM38, or WM-811K after prepare_wm811k.py): loading them, the fixed train/val/test split,
+and the 8 ways to turn a wafer."""
 import numpy as np
 import torch
 from sklearn.model_selection import train_test_split
@@ -17,12 +18,20 @@ def split_indices(labels):
     return train, val, test
 
 
+def get_split(data):
+    """Train, val and test indices of a loaded .npz file. WM-811K files bring their own split (made by lot in
+    prepare_wm811k.py); for MixedWM38 we make it with split_indices."""
+    if "split" in data.files:
+        return tuple(np.flatnonzero(data["split"] == k) for k in range(3))
+    return split_indices(data["arr_1"])
+
+
 def load_splits(path):
     """The maps (N, 1, 52, 52) and labels (N, 8) of each split, as a dict: {"train": (maps, labels), ...}."""
     data = np.load(path)
     maps = torch.from_numpy(data["arr_0"].astype(np.float32)).unsqueeze(1)  # 0 = no die, 1 = pass, 2 = fail
     labels = torch.from_numpy(data["arr_1"].astype(np.float32))  # 1 where the map has that defect type
-    train, val, test = split_indices(data["arr_1"])
+    train, val, test = get_split(data)
     print(f"train {len(train)} | val {len(val)} | test {len(test)} maps")
     return {"train": (maps[train], labels[train]), "val": (maps[val], labels[val]), "test": (maps[test], labels[test])}
 

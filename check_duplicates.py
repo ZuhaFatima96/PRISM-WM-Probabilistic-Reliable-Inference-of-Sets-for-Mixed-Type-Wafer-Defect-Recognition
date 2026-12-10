@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Check MixedWM38 for repeated wafer maps, and for test maps that also appear in training.
+"""Check MixedWM38 (or WM-811K after prepare_wm811k.py) for repeated wafer maps, and for test maps that also appear
+in training.
 
 If test maps have copies (or near copies) in the training set, test accuracy is inflated.
 Run on Kaggle with a GPU (step 3 compares every test map with every training map):
@@ -11,7 +12,7 @@ from collections import defaultdict
 import numpy as np
 import torch
 
-from data import split_indices
+from data import get_split
 
 p = argparse.ArgumentParser(description="Look for duplicate wafer maps in MixedWM38")
 p.add_argument("--data", default="Wafer_Map_Datasets.npz", help="Path to the dataset .npz")
@@ -19,7 +20,7 @@ args = p.parse_args()
 
 data = np.load(args.data)
 maps, labels = data["arr_0"], data["arr_1"]
-train_idx, _, test_idx = split_indices(labels)  # the same split as training
+train_idx, _, test_idx = get_split(data)  # the same split as training
 
 
 def turned_copies(m):
