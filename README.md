@@ -24,6 +24,7 @@ plus a few parts, each behind its own switch, so experiments can measure what ea
 | `conformal.py` | Candidate sets with a coverage guarantee (split conformal prediction) |
 | `show_attention.py` | Draws where each defect query looked |
 | `check_duplicates.py` | Looks for repeated maps and test maps that also appear in training |
+| `prepare_wm811k.py` | Converts WM-811K (real fab maps, one defect type each) to the same format, split by lot |
 
 ## Running
 
@@ -34,6 +35,14 @@ python evaluate.py --data Wafer_Map_Datasets.npz --ckpt runs/full/best.pt --radi
 ```
 
 The dataset is MixedWM38: https://www.kaggle.com/datasets/co1d7era/mixedtype-wafer-defect-datasets
+
+The second dataset is WM-811K (Wu, Jang and Chen, IEEE Transactions on Semiconductor Manufacturing 28(1), 2015),
+the file `LSWMD.pkl` (on Kaggle as "WM-811K wafer map" by QINGYI). Convert it once, then use every script as above:
+
+```
+python prepare_wm811k.py --pkl LSWMD.pkl --out wm811k.npz
+python train.py --data wm811k.npz --out runs/wm811k --augment
+```
 
 ## Credit
 
