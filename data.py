@@ -48,3 +48,22 @@ def turn(x, t):
     A defect keeps its label when the wafer is turned, so all 8 versions have the same labels."""
     x = torch.rot90(x, k=t % 4, dims=(-2, -1))
     return torch.flip(x, dims=(-1,)) if t >= 4 else x
+
+
+def combination(name):
+    """The label vector of a combination written as defect names joined by +, e.g. "Center+Loc+Scratch"."""
+    parts = name.split("+")
+    assert all(part in DEFECTS for part in parts), f"unknown defect type in {name}"
+    return torch.tensor([float(d in parts) for d in DEFECTS])
+
+
+def hold_out(splits, names):
+    """Removes the maps of these combinations from the training and validation maps; the test maps keep them.
+    The model then never sees these combinations, which tests what happens when a new combination turns up."""
+    held = torch.stack([combination(n) for n in names])
+    for part in ["train", "val"]:
+        maps, labels = splits[part]
+        seen = ~(labels[:, None, :] == held[None].to(labels.device)).all(-1).any(1)
+        splits[part] = (maps[seen], labels[seen])
+    print(f"held out {len(names)} combinations: train {len(splits['train'][0])} | val {len(splits['val'][0])} maps")
+    return splits

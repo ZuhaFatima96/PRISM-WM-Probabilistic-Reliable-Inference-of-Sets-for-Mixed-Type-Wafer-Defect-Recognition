@@ -7,8 +7,12 @@ MixedWM38, so train.py, evaluate.py, conformal.py and check_duplicates.py run on
 - split: 0 = train, 1 = val, 2 = test (about 72/8/20), made by lot, so the wafers of one lot stay in one split
   (lots that share an identical map count as one lot, so no map is in two splits)
 
+- lot, group, size: each map's lot, its group of lots (see above) and its size in dies before resizing
+
 Only labelled maps are kept: every defect map, and a random share of the "none" maps (85% of the labelled maps).
     python prepare_wm811k.py --pkl LSWMD.pkl --out wm811k.npz
+With --resize max, each of the 52 x 52 positions takes the highest code of the dies it covers, so no failing die
+is lost when a large map is shrunk (the split stays the same as with the default nearest-neighbour resize).
 """
 import argparse
 
@@ -47,11 +51,21 @@ def resize(wafer):
     return np.array(image.resize((52, 52), Image.Resampling.NEAREST))
 
 
+def resize_keep_fails(wafer):
+    """Resize to 52 x 52 so that each position takes the highest code (2 = fail) of the dies it covers.
+    Maps smaller than 52 dies across are enlarged as with nearest-neighbour."""
+    w = np.asarray(wafer, dtype=np.uint8)
+    rows = (np.arange(52) * w.shape[0] / 52).astype(int)  # first source row of each new row
+    cols = (np.arange(52) * w.shape[1] / 52).astype(int)
+    return np.maximum.reduceat(np.maximum.reduceat(w, rows, axis=0), cols, axis=1)
+
+
 p = argparse.ArgumentParser(description="Convert WM-811K to the MixedWM38 format")
 p.add_argument("--pkl", default="LSWMD.pkl", help="Path to LSWMD.pkl")
 p.add_argument("--out", default="wm811k.npz", help="Where to save the converted maps")
 p.add_argument("--none-share", type=float, default=0.1, help="Share of the 'none' maps to keep")
 p.add_argument("--seed", type=int, default=SPLIT_SEED, help="Seed for the 'none' sample and the split")
+p.add_argument("--resize", default="nearest", choices=["nearest", "max"], help="How maps are resized to 52 x 52")
 args = p.parse_args()
 
 df = read_lswmd(args.pkl)
@@ -91,5 +105,9 @@ split[test], split[rest[val]] = 2, 1
 table = pd.crosstab(df["label"], pd.Series(split, name="split").map({0: "train", 1: "val", 2: "test"}))
 print(table[["train", "val", "test"]])
 assert (table > 0).all().all(), "a defect type is missing from one split: try another --seed"
-np.savez_compressed(args.out, arr_0=maps, arr_1=labels, split=split)
+if args.resize == "max":  # the split above came from the nearest-neighbour maps, so it is the same
+    maps = np.stack([resize_keep_fails(w) for w in df["waferMap"]])
+size = np.array([np.shape(w) for w in df["waferMap"]])  # rows and columns of dies before resizing
+np.savez_compressed(args.out, arr_0=maps, arr_1=labels, split=split, lot=pd.factorize(df["lotName"])[0],
+                    group=pd.factorize(groups)[0], size=size)
 print(f"saved {len(maps)} maps to {args.out}")

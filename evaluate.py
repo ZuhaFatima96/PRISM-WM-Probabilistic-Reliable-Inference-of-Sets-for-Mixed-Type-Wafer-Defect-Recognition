@@ -3,6 +3,7 @@
 recall and F1 (also averaged over the 38), how many outputs are impossible combinations, and accuracy by group.
 
 python evaluate.py --data Wafer_Map_Datasets.npz --ckpt runs/x/best.pt --radius --decode --tta
+python evaluate.py --data Wafer_Map_Datasets.npz --ckpt runs/softmax/best.pt --head softmax --tta --save-probs p.npz
 """
 import argparse
 
@@ -10,20 +11,25 @@ import numpy as np
 import torch
 from sklearn.metrics import precision_recall_fscore_support
 
-from data import load_splits, turn
+from data import hold_out, load_splits, turn
 from model import add_model_args, build_model
 
 
-def predict(model, maps, tta=False, batch_size=512):
+def predict(model, maps, tta=False, batch_size=512, head="sigmoid"):
     """Defect probabilities (maps, 8) and count probabilities (maps, 5), or (maps, 0) without the count head.
-    With tta, both are averaged over the 8 rotated and flipped versions of each map."""
+    With the softmax head: the probability of each real combination (maps, combinations), and no counts.
+    With tta, everything is averaged over the 8 rotated and flipped versions of each map."""
     model.eval()
     probs, counts = [], []
     with torch.no_grad():
         for x in maps.split(batch_size):
-            out = torch.stack([model(turn(x, t)) for t in (range(8) if tta else [0])])  # (views, batch, 8 or 13)
-            probs.append(torch.sigmoid(out[..., :8]).mean(0))
-            counts.append(torch.softmax(out[..., 8:], dim=-1).mean(0))
+            out = torch.stack([model(turn(x, t)) for t in (range(8) if tta else [0])])  # (views, batch, outputs)
+            if head == "softmax":
+                probs.append(torch.softmax(out, dim=-1).mean(0))
+                counts.append(out.new_zeros(len(x), 0))
+            else:
+                probs.append(torch.sigmoid(out[..., :8]).mean(0))
+                counts.append(torch.softmax(out[..., 8:], dim=-1).mean(0))
     return torch.cat(probs), torch.cat(counts)
 
 
@@ -70,17 +76,22 @@ def main():
     p.add_argument("--tta", action="store_true", help="Average over the 8 rotated and flipped maps")
     p.add_argument("--split", default="test", choices=["test", "val"], help="val is only for the candidate sets")
     p.add_argument("--save-probs", help="Save the probabilities and the true labels to this .npz file")
+    p.add_argument("--holdout", help="The combinations the model was trained without (as in train.py)")
     args = p.parse_args()
 
     device = "cuda" if torch.cuda.is_available() else "cpu"
     splits = load_splits(args.data)
+    if args.holdout:
+        splits = hold_out(splits, args.holdout.split(","))
     valid_sets = torch.unique(splits["train"][1], dim=0).to(device)  # the 38 real combinations, from training maps
     maps, labels = (t.to(device) for t in splits[args.split])
-    model = build_model(args).to(device)
+    model = build_model(args, len(valid_sets)).to(device)
     model.load_state_dict(torch.load(args.ckpt, map_location=device))
 
-    probs, counts = predict(model, maps, tta=args.tta)
-    if args.decode:
+    probs, counts = predict(model, maps, tta=args.tta, head=args.head)
+    if args.head == "softmax":
+        pred = valid_sets[probs.argmax(1)]  # already one probability per real combination
+    elif args.decode:
         print(f"Decoding over {len(valid_sets)} valid label sets")
         pred = decode(probs, valid_sets, counts)
     else:
@@ -88,7 +99,7 @@ def main():
     m = metrics(pred, labels, valid_sets)
     if args.save_probs:
         np.savez(args.save_probs, probs=probs.cpu().numpy(), labels=labels.cpu().numpy(),
-                 count_probs=counts.cpu().numpy())
+                 count_probs=counts.cpu().numpy(), valid_sets=valid_sets.cpu().numpy(), head=args.head)
 
     print(f"{args.split.capitalize()} acc (mean over the {len(valid_sets)} combinations): {m['acc']:.6f}")
     print(f"Precision mean: {100 * m['precision']:.3f}")
