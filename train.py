@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
-"""Trains one model on MixedWM38 and keeps the epoch with the best validation accuracy (best.pt).
+"""Trains one model and keeps the epoch with the best validation accuracy (best.pt) and the last epoch (last.pt).
 
 python train.py --data Wafer_Map_Datasets.npz --out runs/x --radius --augment --set-loss 1 --seed 1
+Fine-tuning a saved model on 500 random training maps of another dataset:
+python train.py --data wm811k.npz --out runs/ft500 --augment --init runs/x/best.pt --train-limit 500 --lr 1e-4
 """
 import argparse
 import csv
@@ -34,6 +36,8 @@ def main():
     p.add_argument("--lr", type=float, default=1e-3)
     p.add_argument("--augment", action="store_true", help="Train on maps rotated or flipped one of 8 ways")
     p.add_argument("--set-loss", type=float, default=0.0, help="Weight of my set-level loss (0 = off)")
+    p.add_argument("--init", help="Start from this saved model instead of random weights (fine-tuning)")
+    p.add_argument("--train-limit", type=int, help="Use only this many random training maps")
     add_model_args(p)
     args = p.parse_args()
 
@@ -47,8 +51,15 @@ def main():
     splits = {name: (x.to(device), y.to(device)) for name, (x, y) in load_splits(args.data).items()}
     train_maps, train_labels = splits["train"]
     valid_sets = torch.unique(train_labels, dim=0)  # the 38 real combinations, read from the training maps only
+    if args.train_limit:  # keep a random subset of the training maps (the same subset for the same seed)
+        keep = np.random.default_rng(args.seed).choice(len(train_maps), args.train_limit, replace=False)
+        keep = torch.as_tensor(keep, device=device)
+        train_maps, train_labels = train_maps[keep], train_labels[keep]
+        print(f"training on {len(keep)} random training maps")
 
     model = build_model(args).to(device)
+    if args.init:
+        model.load_state_dict(torch.load(args.init, map_location=device))
     optimizer = torch.optim.Adam(model.parameters(), lr=args.lr)
     os.makedirs(args.out, exist_ok=True)
     log_path = os.path.join(args.out, "log.csv")
